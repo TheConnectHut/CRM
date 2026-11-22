@@ -159,6 +159,9 @@
   .int-sum { margin-top: 3px; white-space: pre-wrap; }
   .int-next { margin-top: 4px; font-size: 14px; white-space: pre-wrap; }
   .overdue { color: var(--risk); font-weight: 600; }
+  /* F27 task bucket heading */
+  .bucket-head { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; border: none; padding: 12px 4px 6px; min-height: 44px; font-family: inherit; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); cursor: pointer; text-align: left; }
+  .bucket-head.late { color: var(--risk); }
   .meta { font-size: 13px; color: var(--text-muted); }
   .meta-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
   .banner { background: var(--risk-soft); border: 1px solid #E9C9C5; border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 14px; font-size: 14px; }
@@ -256,7 +259,7 @@
 <script>
 'use strict';
 /* ====================================================================
-   CRM front end — generic relationship tool (one HTML file), v7
+   CRM front end — generic relationship tool (one HTML file), v8
 
    Structure:
      CORE            state, API, data index, router, UI and form helpers
@@ -271,6 +274,7 @@
    v5: stage names are never written in this file. They come from
    Lists > Stage with a Stage Kind (Open, Won, Lost) beside each; only
    those three words are fixed.
+   v8: F27 Tasks tab groups tasks into buckets (Overdue, Today, This week, Next week, Later, No due date; Done: This week, Last week, Earlier), drops the All status and shows the weekday on Tasks dates.
    v7: internal Tasks (F25 add and edit, F26 done / open again, F27 Tasks tab
    on Home, F28 Tasks card on the engagement page). Each is its own block;
    deleting F25 to F28 removes Tasks. The only shared lines are S.tasks, the
@@ -1702,21 +1706,21 @@ const FEATURE_SPEC = [
  },
  {
   "feature": "Tasks tab",
-  "status": "New in v7",
+  "status": "Modified in v8",
   "screen": "Home > Tasks",
-  "delta": "New home tab beside Organisations, Engagements and Follow-ups. It lists tasks with a Person filter and a Status filter, an Add task button, and a Done button on each row. Each row shows the title, who it is assigned to, the due date, and the college and product or the campaign it is linked to. Notes are not shown on the row.",
+  "delta": "v7: new home tab beside Organisations, Engagements and Follow-ups, with a Person filter, an Add task button and a Done button on each row. v8: the list is grouped into buckets with a count in each heading, the Status filter has only Open and Done (All is removed), and every date in Tasks shows the day of the week, for example Sat, 21 Nov 2026. Each row shows the title, who it is assigned to, the due date (or done date), and the college and product or the campaign it is linked to. Notes are not shown on the row. Reuse the existing home tab, filter panel, list row and chip designs; the bucket heading is the only new element.",
   "validations": "Form: none; both filters are optional.",
-  "calculations": "The Person filter starts as the person using the tool and can be set to All or another person [CONFIRMED]. The Status filter starts as Open and can be set to Done or All [CONFIRMED]. Overdue: an Open task whose due date is before today is shown in red as Overdue by n days; Done tasks and tasks with no due date are never overdue [CONFIRMED]. Open tasks are listed with dated ones first, earliest due date first (so overdue ones come first), then tasks with no date, newest first [CONFIRMED]. Done tasks are listed with the most recently done first [CONFIRMED]. A task linked to an engagement shows its college (an archived college shows as its replacement) and product [CONFIRMED]. A task whose assignee is no longer active keeps showing that name [CONFIRMED].",
-  "dependencies": "Tasks; Engagements; Campaigns; Members; Org Master (Orgs); F25 (row opens the edit form); F26 (Done button).",
+  "calculations": "The week runs Monday to Sunday and today is taken in the Config timezone [CONFIRMED]. Open tasks go into one bucket by Due Date: Overdue (before today), Today, This week (after today up to Sunday), Next week (the following Monday to Sunday), Later (after that), No due date [CONFIRMED]. Done tasks go into one bucket by Done On: This week (Monday to today), Last week, Earlier [CONFIRMED]. A bucket with no tasks is not shown [CONFIRMED]. Each heading shows its count; Overdue is red [CONFIRMED]. Overdue, Today, This week and Next week start open; Later, No due date and Earlier start collapsed, and a tap on a heading opens or closes it, remembered until the page is reloaded [CONFIRMED]. Inside a bucket, tasks run earliest due date first (No due date: newest first; Done: most recently done first) [CONFIRMED]. The Person filter starts as the person using the tool and can be set to All or another person; the Status filter starts as Open and can be set to Done [CONFIRMED]. The count beside Add task is the number of tasks shown after both filters [CONFIRMED]. Overdue: an Open task whose due date is before today is shown in red as Overdue by n days, with its date; Done tasks and tasks with no due date are never overdue [CONFIRMED]. A task linked to an engagement shows its college (an archived college shows as its replacement) and product [CONFIRMED]. A task whose assignee is no longer active keeps showing that name [CONFIRMED]. On a Sunday This week is empty and everything after today falls into Next week [CONFIRMED].",
+  "dependencies": "Tasks; Engagements; Campaigns; Members; Org Master (Orgs); Config: timezone (for today); F25 (row opens the edit form); F26 (Done button).",
   "id": "F27"
  },
  {
   "feature": "Tasks on the engagement page",
-  "status": "New in v7",
+  "status": "New in v7, modified in v8 (dates show the day of the week)",
   "screen": "Engagement page > Tasks",
   "delta": "New Tasks card on the engagement page, above Interactions. The engagement page now draws any card that a feature registers for it (this card is the first).",
   "validations": "Form: none.",
-  "calculations": "The card lists the engagement's Open tasks in the same order as the Tasks tab, with title, assignee, due date (overdue in red), notes and a Done button [CONFIRMED]. Add task opens the task form with this engagement already chosen [CONFIRMED]. When the engagement has Done tasks, a link shows how many; tapping it lists them and tapping again hides them [CONFIRMED]. Tasks linked to a campaign appear only in the Tasks tab [CONFIRMED].",
+  "calculations": "The card lists the engagement's Open tasks in the same order as the Tasks tab, with title, assignee, due date (overdue in red, with the day of the week as on the Tasks tab, see F27), notes and a Done button [CONFIRMED]. Add task opens the task form with this engagement already chosen [CONFIRMED]. When the engagement has Done tasks, a link shows how many; tapping it lists them and tapping again hides them [CONFIRMED]. Tasks linked to a campaign appear only in the Tasks tab [CONFIRMED].",
   "dependencies": "Tasks; F27 (row layout and ordering); F25 (Add task); F26 (Done button); F08 (engagement page).",
   "id": "F28"
  }
@@ -1839,20 +1843,40 @@ REG.acts['f26.set'] = async el => {
 /* ==== BEGIN F27 — Tasks tab (Home) =========================================== */
 /* @spec F27
  * Feature: Tasks tab
- * Status: New in v7
+ * Status: Modified in v8
  * Screen: Home > Tasks
- * Delta: New home tab beside Organisations, Engagements and Follow-ups. It lists tasks with a Person filter and a Status filter, an Add task button, and a Done button on each row. Each row shows the title, who it is assigned to, the due date, and the college and product or the campaign it is linked to. Notes are not shown on the row.
+ * Delta: v7: new home tab beside Organisations, Engagements and Follow-ups, with a Person filter, an Add task button and a Done button on each row. v8: the list is grouped into buckets with a count in each heading, the Status filter has only Open and Done (All is removed), and every date in Tasks shows the day of the week, for example Sat, 21 Nov 2026. Each row shows the title, who it is assigned to, the due date (or done date), and the college and product or the campaign it is linked to. Notes are not shown on the row. Reuse the existing home tab, filter panel, list row and chip designs; the bucket heading is the only new element.
  * Validations: Form: none; both filters are optional.
- * Calculations: The Person filter starts as the person using the tool and can be set to All or another person [CONFIRMED]. The Status filter starts as Open and can be set to Done or All [CONFIRMED]. Overdue: an Open task whose due date is before today is shown in red as Overdue by n days; Done tasks and tasks with no due date are never overdue [CONFIRMED]. Open tasks are listed with dated ones first, earliest due date first (so overdue ones come first), then tasks with no date, newest first [CONFIRMED]. Done tasks are listed with the most recently done first [CONFIRMED]. A task linked to an engagement shows its college (an archived college shows as its replacement) and product [CONFIRMED]. A task whose assignee is no longer active keeps showing that name [CONFIRMED].
- * Dependencies: Tasks; Engagements; Campaigns; Members; Org Master (Orgs); F25 (row opens the edit form); F26 (Done button).
+ * Calculations: The week runs Monday to Sunday and today is taken in the Config timezone [CONFIRMED]. Open tasks go into one bucket by Due Date: Overdue (before today), Today, This week (after today up to Sunday), Next week (the following Monday to Sunday), Later (after that), No due date [CONFIRMED]. Done tasks go into one bucket by Done On: This week (Monday to today), Last week, Earlier [CONFIRMED]. A bucket with no tasks is not shown [CONFIRMED]. Each heading shows its count; Overdue is red [CONFIRMED]. Overdue, Today, This week and Next week start open; Later, No due date and Earlier start collapsed, and a tap on a heading opens or closes it, remembered until the page is reloaded [CONFIRMED]. Inside a bucket, tasks run earliest due date first (No due date: newest first; Done: most recently done first) [CONFIRMED]. The Person filter starts as the person using the tool and can be set to All or another person; the Status filter starts as Open and can be set to Done [CONFIRMED]. The count beside Add task is the number of tasks shown after both filters [CONFIRMED]. Overdue: an Open task whose due date is before today is shown in red as Overdue by n days, with its date; Done tasks and tasks with no due date are never overdue [CONFIRMED]. A task linked to an engagement shows its college (an archived college shows as its replacement) and product [CONFIRMED]. A task whose assignee is no longer active keeps showing that name [CONFIRMED]. On a Sunday This week is empty and everything after today falls into Next week [CONFIRMED].
+ * Dependencies: Tasks; Engagements; Campaigns; Members; Org Master (Orgs); Config: timezone (for today); F25 (row opens the edit form); F26 (Done button).
  * @end */
-const F27 = { person: null, status: 'open' };
+const F27 = { person: null, status: 'open', shut: { later: true, nodate: true, dearlier: true } };
+const F27_BUCKETS = {
+  open: [['overdue', 'Overdue'], ['today', 'Today'], ['this', 'This week'], ['next', 'Next week'], ['later', 'Later'], ['nodate', 'No due date']],
+  done: [['dthis', 'This week'], ['dlast', 'Last week'], ['dearlier', 'Earlier']]
+};
+const F27_DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 REG.homeTabs.push({ id: 'tasks', label: 'Tasks', order: 4, render: f27_render });
+function f27_date(s) { const p = String(s).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+function f27_ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function f27_add(s, n) { const d = f27_date(s); d.setDate(d.getDate() + n); return f27_ymd(d); }
+function f27_monday(s) { return f27_add(s, -((f27_date(s).getDay() + 6) % 7)); }
+function f27_fmt(s) { return s ? F27_DAY[f27_date(s).getDay()] + ', ' + fmtD(s) : ''; }
+function f27_bucket(t, today) {
+  const mon = f27_monday(today);
+  if (t['Status'] === 'Done') { const d = t['Done On'] || ''; return d >= mon ? 'dthis' : (d >= f27_add(mon, -7) ? 'dlast' : 'dearlier'); }
+  const d = t['Due Date'];
+  if (!d) return 'nodate';
+  if (d < today) return 'overdue';
+  if (d === today) return 'today';
+  if (d < f27_add(mon, 7)) return 'this';
+  return d < f27_add(mon, 14) ? 'next' : 'later';
+}
 function f27_due(t) {
-  if (t['Status'] === 'Done') return { text: 'Done ' + fmtD(t['Done On']), late: false };
+  if (t['Status'] === 'Done') return { text: 'Done ' + f27_fmt(t['Done On']), late: false };
   if (!t['Due Date']) return { text: 'No due date', late: false };
   const late = t['Due Date'] < todayStr();
-  return { text: late ? 'Overdue by ' + plural(daysBetween(t['Due Date'], todayStr()), 'day') : 'Due ' + fmtD(t['Due Date']), late: late };
+  return { text: late ? 'Overdue by ' + plural(daysBetween(t['Due Date'], todayStr()), 'day') + ' · ' + f27_fmt(t['Due Date']) : 'Due ' + f27_fmt(t['Due Date']), late: late };
 }
 function f27_link(t) {
   if (t['Engagement ID']) {
@@ -1883,27 +1907,36 @@ function f27_render(host) {
   const people = Array.from(new Set(activeNames().concat(S.tasks.map(t => t['Assigned To'])))).sort((a, b) => a.localeCompare(b));
   host.innerHTML = '<div class="filter-panel" style="margin-bottom:10px">'
     + '<div class="field"><label class="field-label">Person</label><select id="f27person"><option value="">All</option>' + people.map(n => '<option' + (n === F27.person ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></div>'
-    + '<div class="field"><label class="field-label">Status</label><select id="f27status">' + [['open', 'Open'], ['done', 'Done'], ['all', 'All']].map(x => '<option value="' + x[0] + '"' + (F27.status === x[0] ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select></div></div>'
-    + '<div class="row-top" style="margin:4px 2px 10px"><div class="count-line" id="f27count" style="margin:0"></div><a class="btn btn-sm" href="#/add-task">Add task</a></div><div id="f27list"></div>';
+    + '<div class="field"><label class="field-label">Status</label><div class="chips" id="f27status">' + [['open', 'Open'], ['done', 'Done']].map(x => '<div class="chip' + (F27.status === x[0] ? ' selected' : '') + '" data-v="' + x[0] + '">' + x[1] + '</div>').join('') + '</div></div></div>'
+    + '<div class="row-top" style="margin:4px 2px 4px"><div class="count-line" id="f27count" style="margin:0"></div><a class="btn btn-sm" href="#/add-task">Add task</a></div><div id="f27list"></div>';
   $('#f27person').addEventListener('change', e => { F27.person = e.target.value; f27_list(); });
-  $('#f27status').addEventListener('change', e => { F27.status = e.target.value; f27_list(); });
+  $('#f27status').addEventListener('chipchange', e => { F27.status = e.detail.v; f27_list(); });
   f27_list();
 }
 function f27_list() {
-  const rows = S.tasks.filter(t => (!F27.person || t['Assigned To'] === F27.person) && (F27.status === 'all' || t['Status'] === (F27.status === 'done' ? 'Done' : 'Open'))).sort(f27_sort);
+  const today = todayStr(), kind = F27.status === 'done' ? 'Done' : 'Open';
+  const rows = S.tasks.filter(t => (!F27.person || t['Assigned To'] === F27.person) && t['Status'] === kind).sort(f27_sort);
   $('#f27count').textContent = plural(rows.length, 'task');
-  $('#f27list').innerHTML = rows.length ? '<div class="list">' + rows.map(t => f27_row(t)).join('') + '</div>' : '<div class="empty">No tasks here.</div>';
+  const by = {};
+  rows.forEach(t => { (by[f27_bucket(t, today)] = by[f27_bucket(t, today)] || []).push(t); });
+  const html = F27_BUCKETS[F27.status === 'done' ? 'done' : 'open'].filter(b => by[b[0]]).map(b => {
+    const shut = !!F27.shut[b[0]];
+    return '<button class="bucket-head' + (b[0] === 'overdue' ? ' late' : '') + '" data-act="f27.toggle" data-b="' + b[0] + '" aria-expanded="' + (!shut) + '"><span>' + b[1] + ' · ' + by[b[0]].length + '</span><span>' + (shut ? '▸' : '▾') + '</span></button>'
+      + (shut ? '' : '<div class="list">' + by[b[0]].map(t => f27_row(t)).join('') + '</div>');
+  }).join('');
+  $('#f27list').innerHTML = html || '<div class="empty">No tasks here.</div>';
 }
+REG.acts['f27.toggle'] = el => { F27.shut[el.dataset.b] = !F27.shut[el.dataset.b]; f27_list(); };
 /* ==== END F27 ================================================================ */
 
 /* ==== BEGIN F28 — Tasks on the engagement page =============================== */
 /* @spec F28
  * Feature: Tasks on the engagement page
- * Status: New in v7
+ * Status: New in v7, modified in v8 (dates show the day of the week)
  * Screen: Engagement page > Tasks
  * Delta: New Tasks card on the engagement page, above Interactions. The engagement page now draws any card that a feature registers for it (this card is the first).
  * Validations: Form: none.
- * Calculations: The card lists the engagement's Open tasks in the same order as the Tasks tab, with title, assignee, due date (overdue in red), notes and a Done button [CONFIRMED]. Add task opens the task form with this engagement already chosen [CONFIRMED]. When the engagement has Done tasks, a link shows how many; tapping it lists them and tapping again hides them [CONFIRMED]. Tasks linked to a campaign appear only in the Tasks tab [CONFIRMED].
+ * Calculations: The card lists the engagement's Open tasks in the same order as the Tasks tab, with title, assignee, due date (overdue in red, with the day of the week as on the Tasks tab, see F27), notes and a Done button [CONFIRMED]. Add task opens the task form with this engagement already chosen [CONFIRMED]. When the engagement has Done tasks, a link shows how many; tapping it lists them and tapping again hides them [CONFIRMED]. Tasks linked to a campaign appear only in the Tasks tab [CONFIRMED].
  * Dependencies: Tasks; F27 (row layout and ordering); F25 (Add task); F26 (Done button); F08 (engagement page).
  * @end */
 REG.engSections.push({
