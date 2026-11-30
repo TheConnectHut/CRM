@@ -159,6 +159,7 @@
   .int-sum { margin-top: 3px; white-space: pre-wrap; }
   .int-next { margin-top: 4px; font-size: 14px; white-space: pre-wrap; }
   .overdue { color: var(--risk); font-weight: 600; }
+  .clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   /* F27 task bucket heading */
   .bucket-head { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; border: none; padding: 12px 4px 6px; min-height: 44px; font-family: inherit; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); cursor: pointer; text-align: left; }
   .bucket-head.late { color: var(--risk); }
@@ -259,21 +260,23 @@
 <script>
 'use strict';
 /* ====================================================================
-   CRM front end — generic relationship tool (one HTML file), v8
+   CRM front end — generic relationship tool (one HTML file), v9
 
    Structure:
      CORE            state, API, data index, router, UI and form helpers
-     FEATURE BLOCKS  F02 … F28, each between BEGIN/END markers and headed by
+     FEATURE BLOCKS  F02 … F32, each between BEGIN/END markers and headed by
                      a spec tag. A feature registers itself into REG (routes,
                      home tabs, menus, org-page sections); deleting its block
                      removes the feature and leaves the rest working.
      F01             connect / identify / start-up (last, because it runs)
    The Feature Spec view is generated from the spec tags at build time
-   (build_crm.py merges the tags in this file with those in crm_v5.gs).
+   (build_crm.py merges the tags in this file with those in crm_v6.gs).
    F12 (Manage products) was removed in v2 and its number is not reused.
    v5: stage names are never written in this file. They come from
    Lists > Stage with a Stage Kind (Open, Won, Lost) beside each; only
    those three words are fixed.
+   v9: follow-ups appear in the Tasks tab (F29) and the Follow-ups tab (F11) is retired; new Interactions tab (F30) and interaction detail (F31);
+   outreach event details on interactions (F32). The shared lines are REG.taskSources (F27), REG.intForm (F10, F16) and three date helpers.
    v8: F27 Tasks tab groups tasks into buckets (Overdue, Today, This week, Next week, Later, No due date; Done: This week, Last week, Earlier), drops the All status and shows the weekday on Tasks dates.
    v7: internal Tasks (F25 add and edit, F26 done / open again, F27 Tasks tab
    on Home, F28 Tasks card on the engagement page). Each is its own block;
@@ -285,7 +288,7 @@ const S = {
   url: '', key: '', me: '', cfg: {}, members: [], products: [], productWarnings: [], stageWarnings: [], campaigns: [], engagements: [], interactions: [], tasks: [], orgs: [],
   lists: { stage: [], stageKind: {}, interactionType: [], orgType: [], source: [] }, idx: {}, ui: {}
 };
-const REG = { routes: {}, homeTabs: [], homeBanners: [], addMenu: [], orgSections: [], engSections: [], orgActions: [], settingsItems: [], deviceRows: [], hooks: { chrome: [], url: [] }, acts: {} };
+const REG = { routes: {}, homeTabs: [], homeBanners: [], addMenu: [], orgSections: [], engSections: [], taskSources: [], intForm: [], orgActions: [], settingsItems: [], deviceRows: [], hooks: { chrome: [], url: [] }, acts: {} };
 function activeOrgs() { return S.orgs.filter(o => o['Record Status'] !== 'Archived'); }
 
 /* ---------- stages: names and kinds come from the Lists tab ---------- */
@@ -308,6 +311,9 @@ function parseD(s) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return 
 function daysBetween(a, b) { return Math.round((parseD(b) - parseD(a)) / 86400000); }
 function fmtD(s) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? (+m[3]) + ' ' + MON[+m[2] - 1] + ' ' + m[1] : ''; }
 function todayStr() { return S.cfg.today || ''; }
+function ymdAdd(s, n) { const p = String(s).split('-'), d = new Date(+p[0], +p[1] - 1, +p[2] + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function mondayOf(s) { const p = String(s).split('-'); return ymdAdd(s, -((new Date(+p[0], +p[1] - 1, +p[2]).getDay() + 6) % 7)); }
+function fmtDW(s) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(+m[1], +m[2] - 1, +m[3]).getDay()] + ', ' + fmtD(s) : ''; }
 function agoText(d) {
   const n = daysBetween(d, todayStr());
   if (isNaN(n)) return '';
@@ -1079,9 +1085,9 @@ function f09_list() {
 /* ==== BEGIN F10 — Log interaction ============================================ */
 /* @spec F10
  * Feature: Log interaction
- * Status: Modified in v2
+ * Status: Modified in v9
  * Screen: Home > Add > Log interaction; Organisation page > Log interaction; Engagement page > Log interaction
- * Delta: New form and a new Interactions list on the organisation page (latest five, with Show all). An interaction belongs to the organisation, with the engagement optional. In v2 the Next step box is multi-line, like What happened, and line breaks are shown as typed on the organisation, engagement and follow-up screens.
+ * Delta: New form and a new Interactions list on the organisation page (latest five, with Show all). An interaction belongs to the organisation, with the engagement optional. In v2 the Next step box is multi-line, like What happened, and line breaks are shown as typed on the organisation, engagement and follow-up screens. In v9 the form also carries the event fields when the type is Event (F32).
  * Validations: Form: organisation (when not already chosen), date, type, logged by and summary are required. The date cannot be later than today. The follow-up date cannot be earlier than the date. The engagement choice lists only this organisation's engagements. The server repeats every check.
  * Calculations: Date defaults to today and Logged by to the person using the tool [CONFIRMED]. Follow-up Done starts blank, meaning open [CONFIRMED]. After saving, the engagement page opens when the form was started from an engagement, otherwise the organisation page [CONFIRMED].
  * Dependencies: Interactions; Engagements; Org Master (Orgs); Lists (Company): Interaction Type; Members.
@@ -1107,6 +1113,7 @@ REG.routes.log = function (args) {
     + fSelect('Engagement ID', 'About which product?', [], { blank: 'General, no specific product' })
     + fDate('Date', 'Date', { req: true, value: todayStr(), max: todayStr() })
     + fChoice('Type', 'How were you in touch?', S.lists.interactionType, { req: true })
+    + REG.intForm.map(x => x.fields(null)).join('')
     + fText('Spoke With', 'Spoke with')
     + fChoice('Logged By', 'Logged by', activeNames(), { req: true, value: S.me })
     + fText('Summary', 'What happened?', { req: true, area: true, rows: 4 })
@@ -1114,14 +1121,19 @@ REG.routes.log = function (args) {
     + fDate('Follow-up Date', 'Follow up on', { min: todayStr() }) + '</div>',
     '<button class="btn btn-primary" id="f10save">Save</button>');
   f10_fillEng(fixed, engId);
+  REG.intForm.forEach(x => x.wire($('#view')));
   $('#view').addEventListener('combochange', ev => { if (ev.target.closest('[data-f="Org"]')) f10_fillEng(ev.detail.v, ''); });
   $('#f10save').addEventListener('click', () => {
     const root = $('#view'); const miss = validateForm(root);
     if (miss) { barError(miss); return; }
     const f = readForm(root), orgId = fixed || f['Org'];
     if (f['Follow-up Date'] && f['Follow-up Date'] < f['Date']) { barError('The follow-up date cannot be earlier than the date of contact.'); return; }
+    const bad = REG.intForm.map(x => x.check(f)).find(Boolean);
+    if (bad) { barError(bad); return; }
     runSave($('#f10save'), async () => {
-      const d = await api('addInteraction', { loggedBy: f['Logged By'], orgId: orgId, engagementId: f['Engagement ID'] || '', date: f['Date'], type: f['Type'], spokeWith: f['Spoke With'], summary: f['Summary'], nextStep: f['Next Step'], followUpDate: f['Follow-up Date'] }, true);
+      const body = { loggedBy: f['Logged By'], orgId: orgId, engagementId: f['Engagement ID'] || '', date: f['Date'], type: f['Type'], spokeWith: f['Spoke With'], summary: f['Summary'], nextStep: f['Next Step'], followUpDate: f['Follow-up Date'] };
+      REG.intForm.forEach(x => Object.assign(body, x.add(f)));
+      const d = await api('addInteraction', body, true);
       upsert(S.interactions, 'Interaction ID', d.interaction); reindex();
       confirmed('Logged. Thank you.', '');
       replace(engId ? 'eng/' + engId : 'org/' + resolveOrgId(orgId));
@@ -1144,49 +1156,14 @@ REG.acts['f10.toggle'] = el => { S.ui.showAllInt = S.ui.showAllInt === el.datase
 /* ==== BEGIN F11 — Follow-ups due ============================================= */
 /* @spec F11
  * Feature: Follow-ups due
- * Status: New
+ * Status: Modified in v9 (screen retired)
  * Screen: Home > Follow-ups
- * Delta: New home tab listing open follow-ups with an owner filter and a Done button on each.
+ * Delta: The Follow-ups tab is removed from Home. Open follow-ups now appear in the Tasks tab (F29), with the same Done button and the same owner rule. How a follow-up is saved and marked done is unchanged on the server. Before v9: a home tab listing open follow-ups with an owner filter and a Done button on each.
  * Validations: Form: none; the owner filter is optional.
  * Calculations: A follow-up is open when an interaction has a Follow-up Date and Follow-up Done is not Yes [CONFIRMED]. It is overdue when the date is before today [CONFIRMED]. The list shows overdue items first, then by date [CONFIRMED]. The owner of a follow-up is the owner of its engagement, or the person who logged it when there is no engagement [CONFIRMED]. The Owner filter starts as the person using the tool [CONFIRMED]. Done marks the follow-up as done and removes it from the list [CONFIRMED].
  * Dependencies: Interactions; Engagements; Org Master (Orgs).
  * @end */
-const F11 = { owner: null };
-REG.homeTabs.push({ id: 'fu', label: 'Follow-ups', order: 3, render: f11_render });
-function f11_items() {
-  return S.interactions.filter(i => i['Follow-up Date'] && !isYes(i['Follow-up Done'])).map(i => {
-    const e = i['Engagement ID'] ? S.idx.eng[i['Engagement ID']] : null;
-    return { i: i, e: e, owner: e ? e['Owner'] : i['Logged By'], org: resolveOrgId(i['Org ID']) };
-  });
-}
-function f11_render(host) {
-  if (F11.owner === null) F11.owner = S.me;
-  const owners = Array.from(new Set(activeNames().concat(f11_items().map(x => x.owner)))).sort((a, b) => a.localeCompare(b));
-  host.innerHTML = '<div class="filter-panel" style="grid-template-columns:1fr;margin-bottom:10px"><div class="field"><label class="field-label">Owner</label><select id="f11owner"><option value="">All</option>'
-    + owners.map(n => '<option' + (n === F11.owner ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></div></div><div class="count-line" id="f11count"></div><div id="f11list"></div>';
-  $('#f11owner').addEventListener('change', e => { F11.owner = e.target.value; f11_list(); });
-  f11_list();
-}
-function f11_list() {
-  const rows = f11_items().filter(x => !F11.owner || x.owner === F11.owner)
-    .sort((a, b) => a.i['Follow-up Date'].localeCompare(b.i['Follow-up Date']) || orgName(a.org).localeCompare(orgName(b.org)));
-  $('#f11count').textContent = plural(rows.length, 'follow-up');
-  $('#f11list').innerHTML = rows.length ? '<div class="list">' + rows.map(x => {
-    const late = x.i['Follow-up Date'] < todayStr();
-    const due = late ? 'Overdue by ' + plural(daysBetween(x.i['Follow-up Date'], todayStr()), 'day') : 'Due ' + fmtD(x.i['Follow-up Date']);
-    return '<div class="row"><div class="row-top"><a href="#/' + (x.e ? 'eng/' + escA(x.e['Engagement ID']) : 'org/' + escA(x.org)) + '" style="flex:1;min-width:0;text-decoration:none;color:inherit">'
-      + '<div class="row-title">' + esc(orgName(x.org)) + (x.e ? ' — ' + esc(engLabel(x.e)) : '') + '</div>'
-      + '<div class="row-sub"><span class="' + (late ? 'overdue' : '') + '">' + esc(due) + '</span> · ' + esc(x.owner) + '</div>'
-      + (x.i['Next Step'] ? '<div class="pre">' + esc(x.i['Next Step']) + '</div>' : '') + '<div class="small muted">' + esc(x.i['Summary'].slice(0, 110)) + (x.i['Summary'].length > 110 ? '…' : '') + '</div></a>'
-      + '<button class="btn btn-sm" data-act="f11.done" data-id="' + escA(x.i['Interaction ID']) + '">Done</button></div></div>';
-  }).join('') + '</div>' : '<div class="empty">No follow-ups waiting.</div>';
-}
-REG.acts['f11.done'] = async el => {
-  try {
-    const d = await api('setFollowupDone', { by: S.me, interactionId: el.dataset.id, done: true }, true);
-    upsert(S.interactions, 'Interaction ID', d.interaction); reindex(); f11_list(); toast('Marked done.');
-  } catch (err) { toast(err.message); }
-};
+/* (The Follow-ups tab code was removed in v9. Its list moved into the Tasks tab: see F29.) */
 /* ==== END F11 ================================================================ */
 
 
@@ -1317,9 +1294,9 @@ REG.homeBanners.push(function () {
 /* ==== BEGIN F16 — Edit interaction =========================================== */
 /* @spec F16
  * Feature: Edit interaction
- * Status: New in v2
+ * Status: New in v2, modified in v9
  * Screen: Organisation page > Interactions > Edit; Engagement page > Interactions > Edit
- * Delta: New Edit link on every interaction and a new form with the saved values. Date, how you were in touch, who you spoke with, who logged it, what happened, next step, follow-up date and the product it was about can all be changed. The organisation cannot be changed.
+ * Delta: New Edit link on every interaction and a new form with the saved values. Date, how you were in touch, who you spoke with, who logged it, what happened, next step, follow-up date and the product it was about can all be changed. The organisation cannot be changed. In v9 the form also carries the event fields when the type is Event (F32).
  * Validations: Form: date, type, logged by and summary are required. The date cannot be later than today. The follow-up date cannot be earlier than the date. The product choice lists only this organisation's engagements. The server repeats every check.
  * Calculations: Clearing the follow-up date, or choosing a different follow-up date, makes the follow-up open again [UNVERIFIED — NEEDS CONFIRMATION]. After saving, the screen the person came from opens again with the changes [CONFIRMED].
  * Dependencies: Interactions; Engagements; Lists (Company): Interaction Type; Members; F10 (shared product picker helper f10_fillEng).
@@ -1335,6 +1312,7 @@ REG.routes['edit-int'] = function (args) {
     + fSelect('Engagement ID', 'About which product?', [], { blank: 'General, no specific product' })
     + fDate('Date', 'Date', { req: true, value: i['Date'], max: todayStr() })
     + fChoice('Type', 'How were you in touch?', types, { req: true, value: i['Type'] })
+    + REG.intForm.map(x => x.fields(i)).join('')
     + fText('Spoke With', 'Spoke with', { value: i['Spoke With'] })
     + fChoice('Logged By', 'Logged by', names, { req: true, value: i['Logged By'] })
     + fText('Summary', 'What happened?', { req: true, area: true, rows: 4, value: i['Summary'] })
@@ -1342,11 +1320,14 @@ REG.routes['edit-int'] = function (args) {
     + fDate('Follow-up Date', 'Follow up on', { value: i['Follow-up Date'], min: i['Date'] }) + '</div>',
     '<button class="btn btn-primary" id="f16save">Save changes</button>');
   f10_fillEng(orgId, i['Engagement ID']);
+  REG.intForm.forEach(x => x.wire($('#view')));
   $('#f16save').addEventListener('click', () => {
     const root = $('#view'); const miss = validateForm(root);
     if (miss) { barError(miss); return; }
     const f = readForm(root);
     if (f['Follow-up Date'] && f['Follow-up Date'] < f['Date']) { barError('The follow-up date cannot be earlier than the date of contact.'); return; }
+    const bad = REG.intForm.map(x => x.check(f)).find(Boolean);
+    if (bad) { barError(bad); return; }
     runSave($('#f16save'), async () => {
       const d = await api('updateInteraction', { by: S.me, interactionId: i['Interaction ID'], fields: f }, true);
       upsert(S.interactions, 'Interaction ID', d.interaction); reindex();
@@ -1546,21 +1527,21 @@ const FEATURE_SPEC = [
  },
  {
   "feature": "Log interaction",
-  "status": "Modified in v2",
+  "status": "Modified in v9",
   "screen": "Home > Add > Log interaction; Organisation page > Log interaction; Engagement page > Log interaction",
-  "delta": "New form and a new Interactions list on the organisation page (latest five, with Show all). An interaction belongs to the organisation, with the engagement optional. In v2 the Next step box is multi-line, like What happened, and line breaks are shown as typed on the organisation, engagement and follow-up screens.",
+  "delta": "New form and a new Interactions list on the organisation page (latest five, with Show all). An interaction belongs to the organisation, with the engagement optional. In v2 the Next step box is multi-line, like What happened, and line breaks are shown as typed on the organisation, engagement and follow-up screens. In v9 the form also carries the event fields when the type is Event (F32).",
   "validations": "Form: organisation (when not already chosen), date, type, logged by and summary are required. The date cannot be later than today. The follow-up date cannot be earlier than the date. The engagement choice lists only this organisation's engagements. The server repeats every check. Server checks: the organisation must exist (archived resolves to its replacement). If an engagement is given it must belong to the same organisation. Date is required, a valid date and not later than today. Type must be in Lists (Company) > Interaction Type. Logged By must be an active member. Summary is required. Follow-up Date, if given, is a valid date and not earlier than Date.",
-  "calculations": "Date defaults to today and Logged by to the person using the tool [CONFIRMED]. Follow-up Done starts blank, meaning open [CONFIRMED]. After saving, the engagement page opens when the form was started from an engagement, otherwise the organisation page [CONFIRMED]. Server: Interaction ID is the highest existing number plus 1, written as INT- plus 4 digits, under a script lock [CONFIRMED]. Follow-up Done starts blank, meaning open [CONFIRMED]. Created On is set on save [CONFIRMED]. Summary and Next Step keep their line breaks as typed [CONFIRMED].",
+  "calculations": "Date defaults to today and Logged by to the person using the tool [CONFIRMED]. Follow-up Done starts blank, meaning open [CONFIRMED]. After saving, the engagement page opens when the form was started from an engagement, otherwise the organisation page [CONFIRMED]. Server: Interaction ID is the highest existing number plus 1, written as INT- plus 4 digits, under a script lock [CONFIRMED]. Follow-up Done starts blank, meaning open [CONFIRMED]. When Type is Event the event details are saved with it (see F32) [CONFIRMED]. Created On is set on save [CONFIRMED]. Summary and Next Step keep their line breaks as typed [CONFIRMED].",
   "dependencies": "Interactions; Engagements; Org Master (Orgs); Lists (Company): Interaction Type; Members. Server: Interactions; Engagements; Org Master (Orgs); Lists (Company): Interaction Type; Members.",
   "id": "F10"
  },
  {
   "feature": "Follow-ups due",
-  "status": "New",
+  "status": "Modified in v9 (screen retired)",
   "screen": "Home > Follow-ups",
-  "delta": "New home tab listing open follow-ups with an owner filter and a Done button on each.",
-  "validations": "Form: none; the owner filter is optional. Server checks: the interaction must exist and must have a Follow-up Date. Saved by must be an active member.",
-  "calculations": "A follow-up is open when an interaction has a Follow-up Date and Follow-up Done is not Yes [CONFIRMED]. It is overdue when the date is before today [CONFIRMED]. The list shows overdue items first, then by date [CONFIRMED]. The owner of a follow-up is the owner of its engagement, or the person who logged it when there is no engagement [CONFIRMED]. The Owner filter starts as the person using the tool [CONFIRMED]. Done marks the follow-up as done and removes it from the list [CONFIRMED]. Server: Marking done sets Follow-up Done to Yes; un-marking clears it [CONFIRMED].",
+  "delta": "The Follow-ups tab is removed from Home. Open follow-ups now appear in the Tasks tab (F29), with the same Done button and the same owner rule. How a follow-up is saved and marked done is unchanged on the server. Before v9: a home tab listing open follow-ups with an owner filter and a Done button on each.",
+  "validations": "Form: none; the owner filter is optional. Server checks: the interaction must exist and must have a Follow-up Date. Saved by must be an active member. The Interactions tab must have the Follow-up Done On column.",
+  "calculations": "A follow-up is open when an interaction has a Follow-up Date and Follow-up Done is not Yes [CONFIRMED]. It is overdue when the date is before today [CONFIRMED]. The list shows overdue items first, then by date [CONFIRMED]. The owner of a follow-up is the owner of its engagement, or the person who logged it when there is no engagement [CONFIRMED]. The Owner filter starts as the person using the tool [CONFIRMED]. Done marks the follow-up as done and removes it from the list [CONFIRMED]. Server: Marking done sets Follow-up Done to Yes and Follow-up Done On to today in the Config timezone; un-marking clears both [CONFIRMED].",
   "dependencies": "Interactions; Engagements; Org Master (Orgs). Server: Interactions.",
   "id": "F11"
  },
@@ -1596,11 +1577,11 @@ const FEATURE_SPEC = [
  },
  {
   "feature": "Edit interaction",
-  "status": "New in v2",
+  "status": "New in v2, modified in v9",
   "screen": "Organisation page > Interactions > Edit; Engagement page > Interactions > Edit",
-  "delta": "New Edit link on every interaction and a new form with the saved values. Date, how you were in touch, who you spoke with, who logged it, what happened, next step, follow-up date and the product it was about can all be changed. The organisation cannot be changed.",
+  "delta": "New Edit link on every interaction and a new form with the saved values. Date, how you were in touch, who you spoke with, who logged it, what happened, next step, follow-up date and the product it was about can all be changed. The organisation cannot be changed. In v9 the form also carries the event fields when the type is Event (F32).",
   "validations": "Form: date, type, logged by and summary are required. The date cannot be later than today. The follow-up date cannot be earlier than the date. The product choice lists only this organisation's engagements. The server repeats every check. Server checks: the interaction must exist. A changed Date must be valid and not later than today. A changed Type must be in Lists (Company) > Interaction Type. Summary is required. A changed Logged By must be an active member. A chosen engagement must belong to the same organisation. Follow-up Date, if given, is a valid date and not earlier than Date. Org ID cannot be changed. Saved by must be an active member.",
-  "calculations": "Clearing the follow-up date, or choosing a different follow-up date, makes the follow-up open again [UNVERIFIED — NEEDS CONFIRMATION]. After saving, the screen the person came from opens again with the changes [CONFIRMED]. Server: Only the fields sent are changed; Interaction ID, Org ID and Created On are never touched [CONFIRMED]. If the Follow-up Date is cleared, Follow-up Done is cleared with it [UNVERIFIED — NEEDS CONFIRMATION]. If the Follow-up Date is changed to a different date, Follow-up Done is cleared so the follow-up shows as open again [UNVERIFIED — NEEDS CONFIRMATION]. Next Step keeps its line breaks as typed [CONFIRMED].",
+  "calculations": "Clearing the follow-up date, or choosing a different follow-up date, makes the follow-up open again [UNVERIFIED — NEEDS CONFIRMATION]. After saving, the screen the person came from opens again with the changes [CONFIRMED]. Server: Only the fields sent are changed; Interaction ID, Org ID and Created On are never touched [CONFIRMED]. When a follow-up reopens, Follow-up Done On is cleared with Follow-up Done [UNVERIFIED — NEEDS CONFIRMATION]. Event details are changed through F32 only when the Type is Event; if the Type is changed away from Event they are kept [CONFIRMED]. If the Follow-up Date is cleared, Follow-up Done is cleared with it [UNVERIFIED — NEEDS CONFIRMATION]. If the Follow-up Date is changed to a different date, Follow-up Done is cleared so the follow-up shows as open again [UNVERIFIED — NEEDS CONFIRMATION]. Next Step keeps its line breaks as typed [CONFIRMED].",
   "dependencies": "Interactions; Engagements; Lists (Company): Interaction Type; Members; F10 (shared product picker helper f10_fillEng). Server: Interactions; Engagements; Org Master (Orgs); Lists (Company): Interaction Type; Members.",
   "id": "F16"
  },
@@ -1706,9 +1687,9 @@ const FEATURE_SPEC = [
  },
  {
   "feature": "Tasks tab",
-  "status": "Modified in v8",
+  "status": "Modified in v9",
   "screen": "Home > Tasks",
-  "delta": "v7: new home tab beside Organisations, Engagements and Follow-ups, with a Person filter, an Add task button and a Done button on each row. v8: the list is grouped into buckets with a count in each heading, the Status filter has only Open and Done (All is removed), and every date in Tasks shows the day of the week, for example Sat, 21 Nov 2026. Each row shows the title, who it is assigned to, the due date (or done date), and the college and product or the campaign it is linked to. Notes are not shown on the row. Reuse the existing home tab, filter panel, list row and chip designs; the bucket heading is the only new element.",
+  "delta": "v9: the tab also lists follow-ups (F29), and each row carries a Task or Follow-up tag; the count beside Add task counts both. v8: buckets, Open and Done only, weekday dates. v7: new home tab beside Organisations, Engagements and Follow-ups, with a Person filter, an Add task button and a Done button on each row. v8: the list is grouped into buckets with a count in each heading, the Status filter has only Open and Done (All is removed), and every date in Tasks shows the day of the week, for example Sat, 21 Nov 2026. Each row shows the title, who it is assigned to, the due date (or done date), and the college and product or the campaign it is linked to. Notes are not shown on the row. Reuse the existing home tab, filter panel, list row and chip designs; the bucket heading is the only new element.",
   "validations": "Form: none; both filters are optional.",
   "calculations": "The week runs Monday to Sunday and today is taken in the Config timezone [CONFIRMED]. Open tasks go into one bucket by Due Date: Overdue (before today), Today, This week (after today up to Sunday), Next week (the following Monday to Sunday), Later (after that), No due date [CONFIRMED]. Done tasks go into one bucket by Done On: This week (Monday to today), Last week, Earlier [CONFIRMED]. A bucket with no tasks is not shown [CONFIRMED]. Each heading shows its count; Overdue is red [CONFIRMED]. Overdue, Today, This week and Next week start open; Later, No due date and Earlier start collapsed, and a tap on a heading opens or closes it, remembered until the page is reloaded [CONFIRMED]. Inside a bucket, tasks run earliest due date first (No due date: newest first; Done: most recently done first) [CONFIRMED]. The Person filter starts as the person using the tool and can be set to All or another person; the Status filter starts as Open and can be set to Done [CONFIRMED]. The count beside Add task is the number of tasks shown after both filters [CONFIRMED]. Overdue: an Open task whose due date is before today is shown in red as Overdue by n days, with its date; Done tasks and tasks with no due date are never overdue [CONFIRMED]. A task linked to an engagement shows its college (an archived college shows as its replacement) and product [CONFIRMED]. A task whose assignee is no longer active keeps showing that name [CONFIRMED]. On a Sunday This week is empty and everything after today falls into Next week [CONFIRMED].",
   "dependencies": "Tasks; Engagements; Campaigns; Members; Org Master (Orgs); Config: timezone (for today); F25 (row opens the edit form); F26 (Done button).",
@@ -1723,6 +1704,46 @@ const FEATURE_SPEC = [
   "calculations": "The card lists the engagement's Open tasks in the same order as the Tasks tab, with title, assignee, due date (overdue in red, with the day of the week as on the Tasks tab, see F27), notes and a Done button [CONFIRMED]. Add task opens the task form with this engagement already chosen [CONFIRMED]. When the engagement has Done tasks, a link shows how many; tapping it lists them and tapping again hides them [CONFIRMED]. Tasks linked to a campaign appear only in the Tasks tab [CONFIRMED].",
   "dependencies": "Tasks; F27 (row layout and ordering); F25 (Add task); F26 (Done button); F08 (engagement page).",
   "id": "F28"
+ },
+ {
+  "feature": "Follow-ups in the Tasks tab",
+  "status": "New in v9",
+  "screen": "Home > Tasks",
+  "delta": "Every interaction with a Follow-up Date appears as a row in the Tasks tab, tagged Follow-up, in the same buckets and order as tasks. It replaces the Follow-ups tab (F11). Nothing is copied: the follow-up stays on the interaction. Reuse the task row design; the only addition is the Task / Follow-up tag.",
+  "validations": "Form: none.",
+  "calculations": "A follow-up row is Open when Follow-up Done is not Yes, otherwise Done [CONFIRMED]. Its due date is the Follow-up Date and its done date is Follow-up Done On; a follow-up marked done before v9 has no done date and sits under Earlier [CONFIRMED]. It belongs to the owner of the interaction's engagement, or to the person who logged it when there is no engagement, so the Person filter works as for tasks [CONFIRMED]. The title is the Next Step (first two lines, shortened to 140 characters); when the Next Step is blank it reads Follow up with and the organisation's name [CONFIRMED]. Under the title: the due date (overdue in red), who it belongs to, and the organisation with its product [CONFIRMED]. Tapping the row opens the interaction (F31) [CONFIRMED]. Done marks the follow-up done and Open again reopens it; both save at once and stamp or clear Follow-up Done On [CONFIRMED].",
+  "dependencies": "Interactions (Follow-up Date, Follow-up Done, Follow-up Done On, Next Step, Engagement ID, Logged By); Engagements (Owner); Org Master (Orgs); F27 (the Tasks tab that draws it); F31 (the screen it opens).",
+  "id": "F29"
+ },
+ {
+  "feature": "Interactions tab",
+  "status": "New in v9",
+  "screen": "Home > Interactions",
+  "delta": "New home tab showing the interaction log across all organisations, newest first, with filters. Read-only: it edits nothing. It gives a senior person one place to read what the team has logged, instead of opening each engagement. Reuse the home tab, filter panel, chip and list row designs.",
+  "validations": "Form: none; every filter is optional. In a Custom period an empty From or To leaves that end open.",
+  "calculations": "Period starts as Last 7 days (the 7 days ending today); the other choices are This week (Monday to today), Last 30 days, and Custom with From and To, both days included [CONFIRMED]. Organisation is a searchable pick of the organisations that have interactions, or All; Logged By is a person or All; Type is a type or All. Logged By starts as All, not the person using the tool [CONFIRMED]. The choices are remembered until the page is reloaded [CONFIRMED]. Interactions are listed newest first by Date, then Created On [CONFIRMED]. A count of the interactions shown sits above the list [CONFIRMED]. Each row shows the organisation and product, the date with the day of the week, the type, who logged it, the first three lines of the summary, and for an event its Participants when filled [CONFIRMED]. Tapping a row opens the interaction (F31) [CONFIRMED]. An interaction logged against an archived organisation shows under its replacement [CONFIRMED].",
+  "dependencies": "Interactions; Engagements; Org Master (Orgs); Members; Lists (Company): Interaction Type; F31 (the screen a row opens).",
+  "id": "F30"
+ },
+ {
+  "feature": "Interaction detail",
+  "status": "New in v9",
+  "screen": "Home > Interactions > a row; Home > Tasks > a follow-up row",
+  "delta": "New read screen for one interaction, showing every field at full length so it can be read comfortably. An Edit button opens the existing edit form, which is not changed here. The interactions listed on organisation and engagement pages still open the edit form as before.",
+  "validations": "None: read-only.",
+  "calculations": "Shows Date (with the day of the week), Type, Organisation (opens the organisation), Product (opens the engagement), Spoke with, Logged by, then Summary and Next step in full with line breaks kept [CONFIRMED]. The follow-up shows Open with its due date (red when overdue) or Done with its done date [CONFIRMED]. For an event it also shows Mode, Facilitators, Participants, and the Feedback link and Folder link as tappable links; fields that are blank are left out [CONFIRMED].",
+  "dependencies": "Interactions; Engagements; Org Master (Orgs); F30 and F29 (the lists that open it); F16 (Edit).",
+  "id": "F31"
+ },
+ {
+  "feature": "Outreach event details",
+  "status": "New in v9",
+  "screen": "Log interaction; Edit interaction (when the type is Event)",
+  "delta": "When the type chosen is Event, the Log interaction and Edit interaction forms show five more fields: Mode, Facilitators, Participants, Feedback link and Folder link. They are hidden for every other type. The interaction detail and the Interactions tab show them. Reuse the chip, number and text field designs; Facilitators is a multi-select chip group of the active members.",
+  "validations": "Form: when the type is Event, Mode is required (Online or In-person). Participants, if given, must be a whole number, 0 or more. Facilitators, Participants, Feedback link and Folder link are optional. The date rule is unchanged: not later than today. The server repeats every check and also checks the facilitators are active members, none twice. Server checks, only when the Type is Event: Mode is required and must be Online or In-person. Facilitators, if given, are active Members with no name twice (a person made inactive later may stay on an existing event). Participants, if given, is a whole number, 0 or more. Feedback Link and Folder Link, if given, are single web addresses (https:// is added when missing). The Interactions tab must have the five columns, otherwise the save is refused with a message naming them. The Date rule is unchanged: not later than today.",
+  "calculations": "Facilitators are picked from the active Members, several allowed, saved as names separated by a comma and a space [CONFIRMED]. A person made inactive later stays on old events [CONFIRMED]. The word Event in Lists > Interaction Type switches the fields on; no other type shows them [CONFIRMED]. If the type is changed away from Event the fields are hidden and their values kept [CONFIRMED]. Server: Facilitators are stored as names separated by a comma and a space [CONFIRMED]. For any other Type the event fields are ignored on a new interaction; if the Type of an existing interaction is changed away from Event the event values are kept [CONFIRMED]. Only the event fields sent are changed on an edit [CONFIRMED].",
+  "dependencies": "Interactions (five new columns); Members; Lists (Company): Interaction Type must contain Event; F10 and F16 (the forms that carry the fields). Server: Interactions (five new columns); Members; Lists (Company): Interaction Type must contain Event.",
+  "id": "F32"
  }
 ];
 REG.settingsItems.push({ group: 'Master data and reference', order: 3, label: 'Feature Spec', route: 'spec' });
@@ -1843,9 +1864,9 @@ REG.acts['f26.set'] = async el => {
 /* ==== BEGIN F27 — Tasks tab (Home) =========================================== */
 /* @spec F27
  * Feature: Tasks tab
- * Status: Modified in v8
+ * Status: Modified in v9
  * Screen: Home > Tasks
- * Delta: v7: new home tab beside Organisations, Engagements and Follow-ups, with a Person filter, an Add task button and a Done button on each row. v8: the list is grouped into buckets with a count in each heading, the Status filter has only Open and Done (All is removed), and every date in Tasks shows the day of the week, for example Sat, 21 Nov 2026. Each row shows the title, who it is assigned to, the due date (or done date), and the college and product or the campaign it is linked to. Notes are not shown on the row. Reuse the existing home tab, filter panel, list row and chip designs; the bucket heading is the only new element.
+ * Delta: v9: the tab also lists follow-ups (F29), and each row carries a Task or Follow-up tag; the count beside Add task counts both. v8: buckets, Open and Done only, weekday dates. v7: new home tab beside Organisations, Engagements and Follow-ups, with a Person filter, an Add task button and a Done button on each row. v8: the list is grouped into buckets with a count in each heading, the Status filter has only Open and Done (All is removed), and every date in Tasks shows the day of the week, for example Sat, 21 Nov 2026. Each row shows the title, who it is assigned to, the due date (or done date), and the college and product or the campaign it is linked to. Notes are not shown on the row. Reuse the existing home tab, filter panel, list row and chip designs; the bucket heading is the only new element.
  * Validations: Form: none; both filters are optional.
  * Calculations: The week runs Monday to Sunday and today is taken in the Config timezone [CONFIRMED]. Open tasks go into one bucket by Due Date: Overdue (before today), Today, This week (after today up to Sunday), Next week (the following Monday to Sunday), Later (after that), No due date [CONFIRMED]. Done tasks go into one bucket by Done On: This week (Monday to today), Last week, Earlier [CONFIRMED]. A bucket with no tasks is not shown [CONFIRMED]. Each heading shows its count; Overdue is red [CONFIRMED]. Overdue, Today, This week and Next week start open; Later, No due date and Earlier start collapsed, and a tap on a heading opens or closes it, remembered until the page is reloaded [CONFIRMED]. Inside a bucket, tasks run earliest due date first (No due date: newest first; Done: most recently done first) [CONFIRMED]. The Person filter starts as the person using the tool and can be set to All or another person; the Status filter starts as Open and can be set to Done [CONFIRMED]. The count beside Add task is the number of tasks shown after both filters [CONFIRMED]. Overdue: an Open task whose due date is before today is shown in red as Overdue by n days, with its date; Done tasks and tasks with no due date are never overdue [CONFIRMED]. A task linked to an engagement shows its college (an archived college shows as its replacement) and product [CONFIRMED]. A task whose assignee is no longer active keeps showing that name [CONFIRMED]. On a Sunday This week is empty and everything after today falls into Next week [CONFIRMED].
  * Dependencies: Tasks; Engagements; Campaigns; Members; Org Master (Orgs); Config: timezone (for today); F25 (row opens the edit form); F26 (Done button).
@@ -1872,8 +1893,9 @@ function f27_bucket(t, today) {
   if (d < f27_add(mon, 7)) return 'this';
   return d < f27_add(mon, 14) ? 'next' : 'later';
 }
+function f27_items() { return REG.taskSources.reduce((all, fn) => all.concat(fn()), S.tasks.slice()); }
 function f27_due(t) {
-  if (t['Status'] === 'Done') return { text: 'Done ' + f27_fmt(t['Done On']), late: false };
+  if (t['Status'] === 'Done') return { text: 'Done' + (t['Done On'] ? ' ' + f27_fmt(t['Done On']) : ''), late: false };
   if (!t['Due Date']) return { text: 'No due date', late: false };
   const late = t['Due Date'] < todayStr();
   return { text: late ? 'Overdue by ' + plural(daysBetween(t['Due Date'], todayStr()), 'day') + ' · ' + f27_fmt(t['Due Date']) : 'Due ' + f27_fmt(t['Due Date']), late: late };
@@ -1887,13 +1909,13 @@ function f27_link(t) {
 }
 function f27_row(t, o) {
   o = o || {};
-  const d = f27_due(t), link = o.link === false ? '' : f27_link(t);
-  return '<div class="row"><div class="row-top"><a href="#/edit-task/' + escA(t['Task ID']) + '" style="flex:1;min-width:0;text-decoration:none;color:inherit">'
+  const d = f27_due(t), link = o.link === false ? '' : (t._link !== undefined ? t._link : f27_link(t));
+  return '<div class="row"><div class="row-top"><a href="' + (t._href || '#/edit-task/' + escA(t['Task ID'])) + '" style="flex:1;min-width:0;text-decoration:none;color:inherit">'
     + '<div class="row-title">' + esc(t['Title']) + '</div>'
-    + '<div class="row-sub"><span class="' + (d.late ? 'overdue' : '') + '">' + esc(d.text) + '</span> · ' + esc(t['Assigned To']) + '</div>'
+    + '<div class="row-sub">' + (o.tag === false ? '' : '<span class="badge tag">' + esc(t._kind || 'Task') + '</span> ') + '<span class="' + (d.late ? 'overdue' : '') + '">' + esc(d.text) + '</span> · ' + esc(t['Assigned To']) + '</div>'
     + (link ? '<div class="small muted">' + esc(link) + '</div>' : '')
     + (o.notes && t['Notes'] ? '<div class="pre small muted">' + esc(t['Notes']) + '</div>' : '') + '</a>'
-    + (typeof f26_btn === 'function' ? f26_btn(t) : '') + '</div></div>';
+    + (t._btn ? t._btn(t) : (typeof f26_btn === 'function' ? f26_btn(t) : '')) + '</div></div>';
 }
 function f27_sort(a, b) {
   if (a['Status'] !== b['Status']) return a['Status'] === 'Open' ? -1 : 1;
@@ -1904,7 +1926,7 @@ function f27_sort(a, b) {
 }
 function f27_render(host) {
   if (F27.person === null) F27.person = S.me;
-  const people = Array.from(new Set(activeNames().concat(S.tasks.map(t => t['Assigned To'])))).sort((a, b) => a.localeCompare(b));
+  const people = Array.from(new Set(activeNames().concat(f27_items().map(t => t['Assigned To'])))).sort((a, b) => a.localeCompare(b));
   host.innerHTML = '<div class="filter-panel" style="margin-bottom:10px">'
     + '<div class="field"><label class="field-label">Person</label><select id="f27person"><option value="">All</option>' + people.map(n => '<option' + (n === F27.person ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></div>'
     + '<div class="field"><label class="field-label">Status</label><div class="chips" id="f27status">' + [['open', 'Open'], ['done', 'Done']].map(x => '<div class="chip' + (F27.status === x[0] ? ' selected' : '') + '" data-v="' + x[0] + '">' + x[1] + '</div>').join('') + '</div></div></div>'
@@ -1915,7 +1937,7 @@ function f27_render(host) {
 }
 function f27_list() {
   const today = todayStr(), kind = F27.status === 'done' ? 'Done' : 'Open';
-  const rows = S.tasks.filter(t => (!F27.person || t['Assigned To'] === F27.person) && t['Status'] === kind).sort(f27_sort);
+  const rows = f27_items().filter(t => (!F27.person || t['Assigned To'] === F27.person) && t['Status'] === kind).sort(f27_sort);
   $('#f27count').textContent = plural(rows.length, 'task');
   const by = {};
   rows.forEach(t => { (by[f27_bucket(t, today)] = by[f27_bucket(t, today)] || []).push(t); });
@@ -1947,13 +1969,184 @@ REG.engSections.push({
     const open = mine.filter(t => t['Status'] === 'Open'), done = mine.filter(t => t['Status'] === 'Done');
     const showDone = S.ui.showDoneTasks === id;
     return '<div class="card"><div class="card-title">Tasks<a class="link-btn" href="#/add-task/' + escA(id) + '">Add task</a></div>'
-      + (open.length ? open.map(t => f27_row(t, { link: false, notes: true })).join('') : '<div class="muted">No open tasks.</div>')
+      + (open.length ? open.map(t => f27_row(t, { link: false, notes: true, tag: false })).join('') : '<div class="muted">No open tasks.</div>')
       + (done.length ? '<div><button class="link-btn" data-act="f28.toggle" data-id="' + escA(id) + '">' + (showDone ? 'Hide done tasks' : plural(done.length, 'done task')) + '</button></div>' : '')
-      + (showDone ? done.map(t => f27_row(t, { link: false, notes: true })).join('') : '') + '</div>';
+      + (showDone ? done.map(t => f27_row(t, { link: false, notes: true, tag: false })).join('') : '') + '</div>';
   }
 });
 REG.acts['f28.toggle'] = el => { S.ui.showDoneTasks = S.ui.showDoneTasks === el.dataset.id ? '' : el.dataset.id; const y = window.scrollY; REG.routes.eng([el.dataset.id]); window.scrollTo(0, y); };
 /* ==== END F28 ================================================================ */
+
+/* ==== BEGIN F29 — Follow-ups in the Tasks tab =============================== */
+/* @spec F29
+ * Feature: Follow-ups in the Tasks tab
+ * Status: New in v9
+ * Screen: Home > Tasks
+ * Delta: Every interaction with a Follow-up Date appears as a row in the Tasks tab, tagged Follow-up, in the same buckets and order as tasks. It replaces the Follow-ups tab (F11). Nothing is copied: the follow-up stays on the interaction. Reuse the task row design; the only addition is the Task / Follow-up tag.
+ * Validations: Form: none.
+ * Calculations: A follow-up row is Open when Follow-up Done is not Yes, otherwise Done [CONFIRMED]. Its due date is the Follow-up Date and its done date is Follow-up Done On; a follow-up marked done before v9 has no done date and sits under Earlier [CONFIRMED]. It belongs to the owner of the interaction's engagement, or to the person who logged it when there is no engagement, so the Person filter works as for tasks [CONFIRMED]. The title is the Next Step (first two lines, shortened to 140 characters); when the Next Step is blank it reads Follow up with and the organisation's name [CONFIRMED]. Under the title: the due date (overdue in red), who it belongs to, and the organisation with its product [CONFIRMED]. Tapping the row opens the interaction (F31) [CONFIRMED]. Done marks the follow-up done and Open again reopens it; both save at once and stamp or clear Follow-up Done On [CONFIRMED].
+ * Dependencies: Interactions (Follow-up Date, Follow-up Done, Follow-up Done On, Next Step, Engagement ID, Logged By); Engagements (Owner); Org Master (Orgs); F27 (the Tasks tab that draws it); F31 (the screen it opens).
+ * @end */
+function f29_text(i) {
+  if (!i['Next Step']) return 'Follow up with ' + orgName(resolveOrgId(i['Org ID']));
+  const s = i['Next Step'].split(/\r?\n/).map(x => x.trim()).filter(Boolean).slice(0, 2).join(' · ');
+  return s.length > 140 ? s.slice(0, 139) + '…' : s;
+}
+function f29_btn(t) {
+  return t['Status'] === 'Done'
+    ? '<button class="btn btn-sm" data-act="f29.set" data-done="" data-id="' + escA(t['Task ID']) + '">Open again</button>'
+    : '<button class="btn btn-sm" data-act="f29.set" data-done="1" data-id="' + escA(t['Task ID']) + '">Done</button>';
+}
+REG.taskSources.push(function () {
+  return S.interactions.filter(i => i['Follow-up Date']).map(i => {
+    const e = i['Engagement ID'] ? S.idx.eng[i['Engagement ID']] : null, org = resolveOrgId(i['Org ID']);
+    return { 'Task ID': i['Interaction ID'], 'Title': f29_text(i), 'Notes': '', 'Assigned To': e ? e['Owner'] : i['Logged By'], 'Due Date': i['Follow-up Date'],
+      'Status': isYes(i['Follow-up Done']) ? 'Done' : 'Open', 'Done On': i['Follow-up Done On'] || '', 'Created On': i['Created On'] || '',
+      _kind: 'Follow-up', _href: '#/interaction/' + escA(i['Interaction ID']), _link: orgName(org) + (e ? ' — ' + engLabel(e) : ''), _btn: f29_btn };
+  });
+});
+REG.acts['f29.set'] = async el => {
+  const done = !!el.dataset.done;
+  try {
+    const d = await api('setFollowupDone', { by: S.me, interactionId: el.dataset.id, done: done }, true);
+    upsert(S.interactions, 'Interaction ID', d.interaction); reindex();
+    const y = window.scrollY; route(); window.scrollTo(0, y);
+    toast(done ? 'Marked done.' : 'Opened again.');
+  } catch (err) { toast(err.message); }
+};
+/* ==== END F29 ================================================================ */
+
+/* ==== BEGIN F30 — Interactions tab (Home) ==================================== */
+/* @spec F30
+ * Feature: Interactions tab
+ * Status: New in v9
+ * Screen: Home > Interactions
+ * Delta: New home tab showing the interaction log across all organisations, newest first, with filters. Read-only: it edits nothing. It gives a senior person one place to read what the team has logged, instead of opening each engagement. Reuse the home tab, filter panel, chip and list row designs.
+ * Validations: Form: none; every filter is optional. In a Custom period an empty From or To leaves that end open.
+ * Calculations: Period starts as Last 7 days (the 7 days ending today); the other choices are This week (Monday to today), Last 30 days, and Custom with From and To, both days included [CONFIRMED]. Organisation is a searchable pick of the organisations that have interactions, or All; Logged By is a person or All; Type is a type or All. Logged By starts as All, not the person using the tool [CONFIRMED]. The choices are remembered until the page is reloaded [CONFIRMED]. Interactions are listed newest first by Date, then Created On [CONFIRMED]. A count of the interactions shown sits above the list [CONFIRMED]. Each row shows the organisation and product, the date with the day of the week, the type, who logged it, the first three lines of the summary, and for an event its Participants when filled [CONFIRMED]. Tapping a row opens the interaction (F31) [CONFIRMED]. An interaction logged against an archived organisation shows under its replacement [CONFIRMED].
+ * Dependencies: Interactions; Engagements; Org Master (Orgs); Members; Lists (Company): Interaction Type; F31 (the screen a row opens).
+ * @end */
+const F30 = { period: '7', from: '', to: '', org: '', by: '', type: '' };
+REG.homeTabs.push({ id: 'ints', label: 'Interactions', order: 3, render: f30_render });
+function f30_range() {
+  const t = todayStr();
+  if (F30.period === 'week') return [mondayOf(t), t];
+  if (F30.period === '30') return [ymdAdd(t, -29), t];
+  if (F30.period === 'custom') return [F30.from || '0000-01-01', F30.to || '9999-12-31'];
+  return [ymdAdd(t, -6), t];
+}
+function f30_render(host) {
+  const orgs = Array.from(new Set(S.interactions.map(i => resolveOrgId(i['Org ID'])))).map(o => ({ v: o, l: orgName(o) })).sort((a, b) => a.l.localeCompare(b.l));
+  const people = Array.from(new Set(activeNames().concat(S.interactions.map(i => i['Logged By'])))).sort((a, b) => a.localeCompare(b));
+  const types = Array.from(new Set(S.lists.interactionType.concat(S.interactions.map(i => i['Type'])))).filter(Boolean);
+  const opt = (arr, cur) => '<option value="">All</option>' + arr.map(n => '<option' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+  host.innerHTML = '<div class="filter-panel" style="margin-bottom:10px">'
+    + '<div class="field" style="grid-column:1/-1"><label class="field-label">Period</label><div class="chips" id="f30period">'
+    + [['7', 'Last 7 days'], ['week', 'This week'], ['30', 'Last 30 days'], ['custom', 'Custom']].map(x => '<div class="chip' + (F30.period === x[0] ? ' selected' : '') + '" data-v="' + x[0] + '">' + x[1] + '</div>').join('') + '</div></div>'
+    + '<div class="field" id="f30custom" style="grid-column:1/-1"' + (F30.period === 'custom' ? '' : ' hidden') + '><label class="field-label">From and to</label><div style="display:flex;gap:8px"><input type="date" id="f30from" value="' + escA(F30.from) + '"><input type="date" id="f30to" value="' + escA(F30.to) + '"></div></div>'
+    + '<div style="grid-column:1/-1">' + fCombo('Org', 'Organisation', orgs, { value: F30.org, placeholder: 'All organisations' }).replace(' <span class="optional">optional</span>', '') + '</div>'
+    + '<div class="field"><label class="field-label">Logged by</label><select id="f30by">' + opt(people, F30.by) + '</select></div>'
+    + '<div class="field"><label class="field-label">Type</label><select id="f30type">' + opt(types, F30.type) + '</select></div></div>'
+    + '<div class="count-line" id="f30count"></div><div id="f30list"></div>';
+  $('#f30period').addEventListener('chipchange', e => { F30.period = e.detail.v; $('#f30custom').hidden = F30.period !== 'custom'; f30_list(); });
+  $('#f30from').addEventListener('change', e => { F30.from = e.target.value; f30_list(); });
+  $('#f30to').addEventListener('change', e => { F30.to = e.target.value; f30_list(); });
+  $('#f30by').addEventListener('change', e => { F30.by = e.target.value; f30_list(); });
+  $('#f30type').addEventListener('change', e => { F30.type = e.target.value; f30_list(); });
+  host.addEventListener('combochange', e => { F30.org = e.detail.v; f30_list(); });
+  host.addEventListener('input', e => { if (e.target.classList.contains('combo-in')) { F30.org = ''; f30_list(); } });
+  f30_list();
+}
+function f30_list() {
+  const r = f30_range();
+  const rows = S.interactions.filter(i => i['Date'] >= r[0] && i['Date'] <= r[1] && (!F30.org || resolveOrgId(i['Org ID']) === F30.org) && (!F30.by || i['Logged By'] === F30.by) && (!F30.type || i['Type'] === F30.type))
+    .sort((a, b) => (b['Date'] + b['Created On'] + b['Interaction ID']).localeCompare(a['Date'] + a['Created On'] + a['Interaction ID']));
+  $('#f30count').textContent = plural(rows.length, 'interaction');
+  $('#f30list').innerHTML = rows.length ? '<div class="list">' + rows.map(i => {
+    const e = i['Engagement ID'] ? S.idx.eng[i['Engagement ID']] : null;
+    return '<a class="row" href="#/interaction/' + escA(i['Interaction ID']) + '"><div class="row-title">' + esc(orgName(resolveOrgId(i['Org ID']))) + (e ? ' — ' + esc(engLabel(e)) : '') + '</div>'
+      + '<div class="row-sub">' + esc(fmtDW(i['Date'])) + ' · ' + esc(i['Type']) + ' · ' + esc(i['Logged By']) + '</div>'
+      + '<div class="clamp3 small">' + esc(i['Summary']) + '</div>'
+      + (i['Type'] === 'Event' && i['Participants'] !== undefined && i['Participants'] !== '' ? '<div class="small muted">' + plural(+i['Participants'], 'participant') + '</div>' : '') + '</a>';
+  }).join('') + '</div>' : '<div class="empty">No interactions for this selection.</div>';
+}
+/* ==== END F30 ================================================================ */
+
+/* ==== BEGIN F31 — Interaction detail ========================================= */
+/* @spec F31
+ * Feature: Interaction detail
+ * Status: New in v9
+ * Screen: Home > Interactions > a row; Home > Tasks > a follow-up row
+ * Delta: New read screen for one interaction, showing every field at full length so it can be read comfortably. An Edit button opens the existing edit form, which is not changed here. The interactions listed on organisation and engagement pages still open the edit form as before.
+ * Validations: None: read-only.
+ * Calculations: Shows Date (with the day of the week), Type, Organisation (opens the organisation), Product (opens the engagement), Spoke with, Logged by, then Summary and Next step in full with line breaks kept [CONFIRMED]. The follow-up shows Open with its due date (red when overdue) or Done with its done date [CONFIRMED]. For an event it also shows Mode, Facilitators, Participants, and the Feedback link and Folder link as tappable links; fields that are blank are left out [CONFIRMED].
+ * Dependencies: Interactions; Engagements; Org Master (Orgs); F30 and F29 (the lists that open it); F16 (Edit).
+ * @end */
+REG.routes.interaction = function (args) {
+  const i = S.interactions.find(x => x['Interaction ID'] === args[0]);
+  page('Interaction');
+  if (!i) { show('<div class="empty">That interaction could not be found.</div>'); return; }
+  const orgId = resolveOrgId(i['Org ID']), e = i['Engagement ID'] ? S.idx.eng[i['Engagement ID']] : null;
+  const link = u => '<a href="' + escA(u) + '" target="_blank" rel="noopener">Open</a>';
+  const rows = [['Date', esc(fmtDW(i['Date']))], ['Type', esc(i['Type'])], ['Organisation', '<a href="#/org/' + escA(orgId) + '">' + esc(orgName(orgId)) + '</a>']];
+  if (e) rows.push(['Product', '<a href="#/eng/' + escA(e['Engagement ID']) + '">' + esc(engLabel(e)) + '</a>']);
+  if (i['Spoke With']) rows.push(['Spoke with', esc(i['Spoke With'])]);
+  rows.push(['Logged by', esc(i['Logged By'])]);
+  if (i['Type'] === 'Event') {
+    if (i['Mode']) rows.push(['Mode', esc(i['Mode'])]);
+    if (i['Facilitators']) rows.push(['Facilitators', esc(i['Facilitators'])]);
+    if (i['Participants'] !== undefined && i['Participants'] !== '') rows.push(['Participants', esc(i['Participants'])]);
+    if (i['Feedback Link']) rows.push(['Feedback', link(i['Feedback Link'])]);
+    if (i['Folder Link']) rows.push(['Folder', link(i['Folder Link'])]);
+  }
+  if (i['Follow-up Date']) {
+    const done = isYes(i['Follow-up Done']), late = !done && i['Follow-up Date'] < todayStr();
+    rows.push(['Follow-up', done ? 'Done' + (i['Follow-up Done On'] ? ' on ' + esc(fmtDW(i['Follow-up Done On'])) : '') + ' · was due ' + esc(fmtDW(i['Follow-up Date']))
+      : '<span class="' + (late ? 'overdue' : '') + '">' + (late ? 'Overdue · ' : 'Due ') + esc(fmtDW(i['Follow-up Date'])) + '</span>']);
+  }
+  show('<div class="card"><dl class="kv">' + rows.map(r => '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>').join('') + '</dl></div>'
+    + '<div class="card"><div class="card-title">What happened</div><div class="pre">' + esc(i['Summary']) + '</div></div>'
+    + (i['Next Step'] ? '<div class="card"><div class="card-title">Next step</div><div class="pre">' + esc(i['Next Step']) + '</div></div>' : ''),
+    '<a class="btn btn-primary" href="#/edit-int/' + escA(i['Interaction ID']) + '">Edit</a>');
+};
+/* ==== END F31 ================================================================ */
+
+/* ==== BEGIN F32 — Outreach event details ===================================== */
+/* @spec F32
+ * Feature: Outreach event details
+ * Status: New in v9
+ * Screen: Log interaction; Edit interaction (when the type is Event)
+ * Delta: When the type chosen is Event, the Log interaction and Edit interaction forms show five more fields: Mode, Facilitators, Participants, Feedback link and Folder link. They are hidden for every other type. The interaction detail and the Interactions tab show them. Reuse the chip, number and text field designs; Facilitators is a multi-select chip group of the active members.
+ * Validations: Form: when the type is Event, Mode is required (Online or In-person). Participants, if given, must be a whole number, 0 or more. Facilitators, Participants, Feedback link and Folder link are optional. The date rule is unchanged: not later than today. The server repeats every check and also checks the facilitators are active members, none twice.
+ * Calculations: Facilitators are picked from the active Members, several allowed, saved as names separated by a comma and a space [CONFIRMED]. A person made inactive later stays on old events [CONFIRMED]. The word Event in Lists > Interaction Type switches the fields on; no other type shows them [CONFIRMED]. If the type is changed away from Event the fields are hidden and their values kept [CONFIRMED].
+ * Dependencies: Interactions (five new columns); Members; Lists (Company): Interaction Type must contain Event; F10 and F16 (the forms that carry the fields).
+ * @end */
+REG.intForm.push({ fields: f32_fields, wire: f32_wire, add: f32_add, check: f32_check });
+function f32_fields(i) {
+  i = i || {};
+  const hide = i['Type'] !== 'Event';
+  const have = i['Facilitators'] ? i['Facilitators'].split(', ') : [];
+  const names = activeNames(); have.forEach(n => { if (names.indexOf(n) < 0) names.push(n); });
+  return fChips('Mode', 'Mode', ['Online', 'In-person'], { req: true, value: i['Mode'], hidden: hide })
+    + fChips('Facilitators', 'Facilitators', names, { multi: true, value: have, hidden: hide })
+    + fText('Participants', 'Participants', { type: 'number', value: i['Participants'], hidden: hide })
+    + fText('Feedback Link', 'Feedback link', { value: i['Feedback Link'], placeholder: 'https://', hidden: hide })
+    + fText('Folder Link', 'Folder link', { value: i['Folder Link'], placeholder: 'https://', hidden: hide });
+}
+function f32_wire(root) {
+  const keys = ['Mode', 'Facilitators', 'Participants', 'Feedback Link', 'Folder Link'];
+  const toggle = v => keys.forEach(k => { $('.field[data-f="' + k + '"]', root).hidden = v !== 'Event'; });
+  root.addEventListener('chipchange', ev => { if (ev.target.closest('[data-f="Type"]')) toggle(ev.detail.v); });
+  root.addEventListener('change', ev => { if (ev.target.tagName === 'SELECT' && ev.target.closest('[data-f="Type"]')) toggle(ev.target.value); });
+}
+function f32_add(f) {
+  return f['Type'] === 'Event' ? { mode: f['Mode'], facilitators: f['Facilitators'] || [], participants: f['Participants'] || '', feedbackLink: f['Feedback Link'] || '', folderLink: f['Folder Link'] || '' } : {};
+}
+function f32_check(f) {
+  if (f['Type'] === 'Event' && f['Participants'] && !/^\d+$/.test(f['Participants'])) return 'Participants should be a whole number, 0 or more.';
+  return '';
+}
+/* ==== END F32 ================================================================ */
 
 /* ==== BEGIN F01 — Connect, identify and brand ================================ */
 /* @spec F01
