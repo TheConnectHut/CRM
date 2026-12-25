@@ -159,6 +159,8 @@
   .int-sum { margin-top: 3px; white-space: pre-wrap; }
   .int-next { margin-top: 4px; font-size: 14px; white-space: pre-wrap; }
   .overdue { color: var(--risk); font-weight: 600; }
+  .btn.btn-delete { color: var(--risk); border-color: var(--risk); }
+  .bar-inner .btn.btn-delete { flex: 0 0 auto; padding-left: 18px; padding-right: 18px; }
   .clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   /* F27 task bucket heading */
   .bucket-head { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; border: none; padding: 12px 4px 6px; min-height: 44px; font-family: inherit; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); cursor: pointer; text-align: left; }
@@ -260,7 +262,7 @@
 <script>
 'use strict';
 /* ====================================================================
-   CRM front end — generic relationship tool (one HTML file), v9
+   CRM front end — generic relationship tool (one HTML file), v10
 
    Structure:
      CORE            state, API, data index, router, UI and form helpers
@@ -884,7 +886,7 @@ REG.routes['edit-org'] = function (args) {
  * Feature: Mark organisation as duplicate
  * Status: New
  * Screen: Organisation page > Mark as duplicate
- * Delta: New screen to pick the record that replaces this one. Records are archived, never deleted or merged.
+ * Delta: New screen to pick the record that replaces this one. Records are archived by this feature, never merged (deleting is F34).
  * Validations: Form: the replacement is required and is chosen from active organisations other than this one. The server repeats the checks.
  * Calculations: After saving, the old record is hidden from search and lists and opening it shows the replacement; its engagements and interactions appear on the replacement [CONFIRMED].
  * Dependencies: Org Master (Orgs); F03 (redirect and combined history).
@@ -1489,7 +1491,7 @@ const FEATURE_SPEC = [
   "feature": "Mark organisation as duplicate",
   "status": "New",
   "screen": "Organisation page > Mark as duplicate",
-  "delta": "New screen to pick the record that replaces this one. Records are archived, never deleted or merged.",
+  "delta": "New screen to pick the record that replaces this one. Records are archived by this feature, never merged (deleting is F34).",
   "validations": "Form: the replacement is required and is chosen from active organisations other than this one. The server repeats the checks. Server checks: the replacement organisation must exist, be Active, and be a different record. An organisation that is already archived cannot be archived again. Saved by must be an active member.",
   "calculations": "After saving, the old record is hidden from search and lists and opening it shows the replacement; its engagements and interactions appear on the replacement [CONFIRMED]. Server: Record Status becomes Archived and Archived To holds the replacement Org ID; the record stays in the sheet and Last Updated On/By are set [CONFIRMED]. Org IDs stored on engagements and interactions are not rewritten; they are resolved through Archived To when read [CONFIRMED].",
   "dependencies": "Org Master (Orgs); F03 (redirect and combined history). Server: Org Master (Orgs); Members.",
@@ -1679,7 +1681,7 @@ const FEATURE_SPEC = [
   "feature": "Mark a task done or open it again",
   "status": "New in v7",
   "screen": "Home > Tasks; Engagement page > Tasks",
-  "delta": "A Done button on every open task and an Open again button on every done task. There is no delete or cancel: a task raised by mistake is marked Done.",
+  "delta": "A Done button on every open task and an Open again button on every done task. Deleting a task is F33.",
   "validations": "Form: none. The server checks that the task exists. Server checks: the task must exist. Saved by must be an active member.",
   "calculations": "Done saves at once, sets the status to Done and Done On to today, and the task leaves the Open list [CONFIRMED]. Open again sets the status back to Open and clears Done On [CONFIRMED]. The list stays where it was scrolled [CONFIRMED]. Server: Marking done sets Status to Done and Done On to today in the Config timezone [CONFIRMED]. Opening again sets Status to Open and clears Done On [CONFIRMED]. Nothing else on the task changes [CONFIRMED].",
   "dependencies": "Tasks; F27 or F28 (the lists that show the button). Server: Tasks; Members.",
@@ -1840,7 +1842,7 @@ REG.routes['edit-task'] = function (args) {
  * Feature: Mark a task done or open it again
  * Status: New in v7
  * Screen: Home > Tasks; Engagement page > Tasks
- * Delta: A Done button on every open task and an Open again button on every done task. There is no delete or cancel: a task raised by mistake is marked Done.
+ * Delta: A Done button on every open task and an Open again button on every done task. Deleting a task is F33.
  * Validations: Form: none. The server checks that the task exists.
  * Calculations: Done saves at once, sets the status to Done and Done On to today, and the task leaves the Open list [CONFIRMED]. Open again sets the status back to Open and clears Done On [CONFIRMED]. The list stays where it was scrolled [CONFIRMED].
  * Dependencies: Tasks; F27 or F28 (the lists that show the button).
@@ -2147,6 +2149,78 @@ function f32_check(f) {
   return '';
 }
 /* ==== END F32 ================================================================ */
+
+/* ==== BEGIN F33 — Delete task =============================================== */
+/* @spec F33
+ * Feature: Delete a task
+ * Status: New in v10
+ * Screen: Home > Tasks or Engagement page > a task > Delete (bottom bar)
+ * Delta: Delete button next to Save changes (a link under the form in v10), with a confirmation naming the task. Done is for work completed; Delete is for a task raised by mistake or no longer needed. Follow-ups have no delete.
+ * Validations: Form: confirmation required. The server checks the task and the member.
+ * Calculations: The task is removed for good [CONFIRMED]. Any active member can delete any task [CONFIRMED]. The screen the person came from is shown again [CONFIRMED].
+ * Dependencies: Tasks; F25 (task form); server action deleteTask.
+ * @end */
+(function () {   // Delete sits in the bottom bar, next to Save changes
+  const editTask = REG.routes['edit-task'];
+  REG.routes['edit-task'] = function (args) {
+    editTask(args);
+    const t = S.tasks.find(x => x['Task ID'] === args[0]);
+    if (t) $('#bar .bar-inner').insertAdjacentHTML('beforeend', '<button type="button" class="btn btn-delete" data-act="f33.ask" data-id="' + escA(t['Task ID']) + '">Delete</button>');
+  };
+})();
+REG.acts['f33.ask'] = el => {
+  const t = S.tasks.find(x => x['Task ID'] === el.dataset.id);
+  if (!t) return;
+  openSheet('<div class="card-title">Delete this task?</div><p>' + esc(t['Title']) + '</p><button class="btn btn-primary" data-act="f33.yes" data-id="' + escA(t['Task ID']) + '">Yes, delete it</button><button class="btn" data-act="f33.no">Keep it</button>');
+};
+REG.acts['f33.no'] = () => closeSheet();
+REG.acts['f33.yes'] = async el => {
+  const id = el.dataset.id; closeSheet();
+  try {
+    const d = await api('deleteTask', { by: S.me, taskId: id }, true);
+    S.tasks = S.tasks.filter(x => x['Task ID'] !== d.deleted);
+    confirmed('Deleted.', ''); back();
+  } catch (err) { toast(err.message); }
+};
+/* ==== END F33 ================================================================ */
+
+/* ==== BEGIN F34 — Delete organisation ======================================= */
+/* @spec F34
+ * Feature: Delete an organisation
+ * Status: New in v10
+ * Screen: Organisation page > Delete organisation
+ * Delta: New link beside Edit details and Mark as duplicate, opening a confirmation screen. Only an organisation that nothing uses can be deleted. A true duplicate is handled by Mark as duplicate (F06).
+ * Validations: Form: the button is not offered when this company has engagements or interactions with the organisation. The server also checks every other team and Training, and records marked as duplicates.
+ * Calculations: The organisation is removed for good and its ID is not issued again [CONFIRMED]. The Home screen opens after deleting [CONFIRMED].
+ * Dependencies: Org Master (Orgs, Config); Engagements; Interactions; Trainings; server action deleteOrg.
+ * @end */
+REG.orgActions.push({ order: 3, placement: 'menu', label: 'Delete organisation', route: o => 'delete-org/' + o['Org ID'] });
+REG.routes['delete-org'] = function (args) {
+  const o = S.idx.org[args[0]];
+  page('Delete organisation');
+  if (!o || o['Record Status'] === 'Archived') { show('<div class="empty">This record cannot be deleted.</div>'); return; }
+  const eng = (S.idx.engByOrg[o['Org ID']] || []).length, ints = (S.idx.intByOrg[o['Org ID']] || []).length;
+  const used = eng || ints;
+  show('<div class="card"><div class="org-name">' + esc(o['Org Name']) + '</div>'
+    + (used ? '<div>This organisation has ' + plural(eng, 'engagement') + ' and ' + plural(ints, 'interaction') + ', so it cannot be deleted.</div>'
+      : '<div>Delete this organisation for good?</div>') + '</div>',
+    used ? '' : '<button class="btn btn-primary" id="f34del">Delete organisation</button>');
+  if (used) return;
+  $('#f34del').addEventListener('click', () => {
+    runSave($('#f34del'), async () => {
+      const d = await api('deleteOrg', { by: S.me, orgId: o['Org ID'] }, true);
+      S.orgs = S.orgs.filter(x => x['Org ID'] !== d.deleted); reindex();
+      confirmed('Deleted.', ''); replace('home');
+    });
+  });
+};
+/* ==== END F34 ================================================================ */
+
+/* Feature Spec rows for F33 and F34 */
+FEATURE_SPEC.push(
+  { id: 'F33', feature: 'Delete a task', status: 'New in v10', screen: 'A task > Delete (bottom bar)', delta: 'Delete button next to Save changes, with a confirmation naming the task. Follow-ups have no delete.', validations: 'Confirmation required. Server checks: the task must exist; saved by an active member.', calculations: 'The task is removed for good [CONFIRMED]. Any active member can delete any task [CONFIRMED]. If it was the latest task, its ID can be issued again [CONFIRMED].', dependencies: 'Tasks; Members; F25.' },
+  { id: 'F34', feature: 'Delete an organisation', status: 'New in v10', screen: 'Organisation page > Delete organisation', delta: 'New link and confirmation screen. The sheets to check are the Used By rows in the Org Master Config tab.', validations: 'Refused if any team has an engagement or interaction, Training has a training, a record is marked as its duplicate, it is itself marked as a duplicate, or a listed sheet cannot be checked.', calculations: 'The organisation is removed for good and its ID is not issued again [CONFIRMED]. A refusal for another sheet names only that sheet [CONFIRMED]. Any active member can delete [CONFIRMED].', dependencies: 'Org Master (Orgs, Config); Engagements; Interactions; Trainings; F06.' }
+);
 
 /* ==== BEGIN F01 — Connect, identify and brand ================================ */
 /* @spec F01
